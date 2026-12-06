@@ -7,5 +7,12 @@ export default defineConfig({
   schema: "./src/lib/db/schema.ts",
   out: "./drizzle",
   dialect: "postgresql",
-  dbCredentials: { url: process.env.DATABASE_URL! },
+  // Migrations prefer a direct (non-pooled) connection when the Neon integration provides one.
+  dbCredentials: {
+    url: (process.env.DATABASE_URL_UNPOOLED ??
+      process.env.DATABASE_POSTGRES_URL_NON_POOLING ??
+      process.env.DATABASE_URL ??
+      process.env.DATABASE_POSTGRES_URL ??
+      process.env.POSTGRES_URL)!,
+  },
 });
