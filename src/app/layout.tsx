@@ -4,6 +4,7 @@ import "./globals.css";
 import { getDict } from "@/lib/i18n/server";
 import { BRAND } from "@/lib/brand";
 import { appUrl } from "@/lib/env";
+import { SiteAnalytics } from "@/components/analytics";
 
 const display = Fraunces({ variable: "--font-display", subsets: ["latin"], weight: ["500", "600", "700"] });
 const ui = Instrument_Sans({ variable: "--font-ui", subsets: ["latin"] });
@@ -23,7 +24,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const { locale, dir } = await getDict();
   return (
     <html lang={locale} dir={dir} className={`${display.variable} ${ui.variable} ${arabic.variable} h-full`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <SiteAnalytics />
+      </body>
     </html>
   );
 }

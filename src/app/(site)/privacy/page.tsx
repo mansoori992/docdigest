@@ -18,7 +18,7 @@ export default function Privacy() {
       <ul className="list-disc ps-6 space-y-1">
         <li>Anthropic (AI model provider): document text and questions are sent to generate briefs and answers. Under Anthropic&apos;s commercial terms, API inputs are not used to train models.</li>
         <li>Stripe (payments): billing details and payment processing.</li>
-        <li>Vercel (hosting) and Neon (database): application hosting and encrypted storage.</li>
+        <li>Vercel (hosting) and Neon (database): application hosting and encrypted storage. Vercel Web Analytics counts page views without cookies and without document contents.</li>
       </ul>
       <p>These providers may process data outside the UAE. We will publish data location options for business customers.</p>
       <h2 className="font-semibold text-ink text-xl pt-4">Retention and deletion</h2>
