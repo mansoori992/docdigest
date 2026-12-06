@@ -5,7 +5,7 @@ Production = Vercel (app) + Neon (Postgres) + Anthropic (AI) + Stripe (payments)
 ## 1. Vercel project
 
 1. Import the GitHub repo in Vercel (framework: Next.js, defaults are fine).
-2. Storage tab → add **Neon Postgres** (region: Frankfurt). This sets `DATABASE_URL`.
+2. Storage tab → add **Neon Postgres** (region: Frankfurt, Managed Better Auth off, env prefix `DATABASE`). This sets `DATABASE_URL` and `DATABASE_POSTGRES_*`; the app also accepts `DATABASE_POSTGRES_URL`.
 3. `vercel.json` runs database migrations on every build and pins the function region to `fra1`, next to the database.
 
 ## 2. Environment variables (Vercel → Settings → Environment Variables)
@@ -13,6 +13,7 @@ Production = Vercel (app) + Neon (Postgres) + Anthropic (AI) + Stripe (payments)
 | Name | Value |
 |---|---|
 | `DATABASE_URL` | set by the Neon integration (use the pooled URL) |
+| `APP_URL` | optional; defaults to the Vercel production URL |
 | `APP_URL` | `https://your-domain` (no trailing slash) |
 | `ANTHROPIC_API_KEY` | from console.anthropic.com → API keys |
 | `AI_MODEL` | `claude-opus-5-5` (or `claude-sonnet-5-5` / `claude-haiku-5-5` to cut cost) |
@@ -41,3 +42,10 @@ Test card: `4242 4242 4242 4242`, any future date, any CVC.
 - [ ] Support email in `src/lib/brand.ts` works
 - [ ] Privacy and Terms reviewed by a lawyer for your entity
 - [ ] Vercel plan is Pro (Hobby doesn't allow commercial use)
+
+
+## Notes from the first deploy
+
+- `ANTHROPIC_API_KEY` must be a Console API key (`sk-ant-api03-…`). A `sk-ant-usr-…` sign-in token fails with `401 invalid x-api-key`.
+- Stripe accounts open in live mode. Use the sandbox's `sk_test_…` key and create the webhook inside the sandbox.
+- Save the Customer portal settings once in the sandbox, or `billingPortal.sessions.create` fails.
