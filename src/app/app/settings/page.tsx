@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
+import { getUser, requireUser } from "@/lib/auth";
+import { confirmCheckout } from "@/lib/billing";
 import { getDict } from "@/lib/i18n/server";
 import { fmt } from "@/lib/i18n/dict";
 import { effectivePlan } from "@/lib/plans";
@@ -10,9 +11,12 @@ import { DeleteAccount, ManageBillingButton } from "@/components/settings-client
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function Settings({ searchParams }: PageProps<"/app/settings">) {
-  const user = await requireUser();
+  let user = await requireUser();
   const { t, locale } = await getDict();
   const sp = await searchParams;
+  if (sp.checkout === "success" && typeof sp.session_id === "string" && (await confirmCheckout(user, sp.session_id))) {
+    user = (await getUser()) ?? user;
+  }
   const plan = effectivePlan(user);
   const d = user.currentPeriodEnd
     ? new Intl.DateTimeFormat(locale === "ar" ? "ar-AE" : "en-GB", { dateStyle: "medium" }).format(user.currentPeriodEnd)
