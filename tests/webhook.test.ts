@@ -25,3 +25,12 @@ describe("stripe webhook", () => {
     expect(b).toEqual({ received: true, duplicate: true });
   });
 });
+
+describe("checkout confirmation", () => {
+  it("ignores malformed session ids without calling Stripe", async () => {
+    const { confirmCheckout } = await import("@/lib/billing");
+    const user = { id: "00000000-0000-0000-0000-000000000000" } as Parameters<typeof confirmCheckout>[0];
+    expect(await confirmCheckout(user, "{CHECKOUT_SESSION_ID}")).toBe(false);
+    expect(await confirmCheckout(user, "cs_test_abc'; drop table users;--")).toBe(false);
+  });
+});
