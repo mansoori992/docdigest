@@ -5,15 +5,16 @@ export type Plan = {
   documentsPerMonth: number;
   questionsPerMonth: number;
   maxPages: number;
+  ocrPagesPerDocument: number; // scanned pages read with AI vision
   summariesPerDocument: number; // regenerations (e.g. other language)
   priceMonthlyFils: number; // AED * 100
   priceYearlyFils: number;
 };
 
 export const PLANS: Record<PlanId, Plan> = {
-  free: { id: "free", documentsPerMonth: 3, questionsPerMonth: 20, maxPages: 30, summariesPerDocument: 2, priceMonthlyFils: 0, priceYearlyFils: 0 },
-  pro: { id: "pro", documentsPerMonth: 60, questionsPerMonth: 600, maxPages: 200, summariesPerDocument: 4, priceMonthlyFils: 5900, priceYearlyFils: 59000 },
-  business: { id: "business", documentsPerMonth: 400, questionsPerMonth: 5000, maxPages: 300, summariesPerDocument: 6, priceMonthlyFils: 99900, priceYearlyFils: 999000 },
+  free: { id: "free", documentsPerMonth: 3, questionsPerMonth: 20, maxPages: 30, ocrPagesPerDocument: 10, summariesPerDocument: 2, priceMonthlyFils: 0, priceYearlyFils: 0 },
+  pro: { id: "pro", documentsPerMonth: 60, questionsPerMonth: 600, maxPages: 200, ocrPagesPerDocument: 100, summariesPerDocument: 4, priceMonthlyFils: 5900, priceYearlyFils: 59000 },
+  business: { id: "business", documentsPerMonth: 400, questionsPerMonth: 5000, maxPages: 300, ocrPagesPerDocument: 300, summariesPerDocument: 6, priceMonthlyFils: 99900, priceYearlyFils: 999000 },
 };
 
 // Hard technical limits regardless of plan.
@@ -23,6 +24,7 @@ export const LIMITS = {
   maxPageChars: 20_000,
   minUsefulChars: 200,
   maxQuestionChars: 1000,
+  maxOcrImageBytes: 3 * 1024 * 1024, // one rendered page, as JPEG
 };
 
 export function effectivePlan(user: { plan: string; planStatus: string; currentPeriodEnd: Date | null }): Plan {

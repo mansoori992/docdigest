@@ -39,7 +39,7 @@ export default async function Dashboard() {
   return (
     <div className="mx-auto max-w-6xl px-5 py-10 grid gap-10 lg:grid-cols-[1fr_300px]">
       <div className="space-y-10 min-w-0">
-        <Uploader t={t.app} locale={locale} maxPages={plan.maxPages} canUpload={canUpload} />
+        <Uploader t={t.app} locale={locale} maxPages={plan.maxPages} maxOcrPages={plan.ocrPagesPerDocument} canUpload={canUpload} />
         <section>
           <h2 className="font-serif text-2xl mb-4">{t.app.history}</h2>
           {docs.length === 0 ? (

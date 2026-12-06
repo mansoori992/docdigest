@@ -19,6 +19,8 @@ const PRICES: Record<string, [number, number, number]> = {
 };
 
 export const model = () => process.env.AI_MODEL || "claude-opus-5-5";
+// Page transcription is simpler than summarising, so it uses a cheaper model by default.
+export const ocrModel = () => process.env.OCR_MODEL || "claude-sonnet-5-5";
 
 export function costMicros(m: string, u: Usage): number {
   const [i, o, cr] = PRICES[m] ?? PRICES["claude-opus-5-5"];
@@ -142,4 +144,48 @@ export async function answer(args: {
   const cost = costMicros(m, usage);
   await recordSpend(cost);
   return { data: res.parsed_output, usage, costMicros: cost, model: res.model ?? m, latencyMs: Date.now() - started };
+}
+
+const OCR_SYSTEM = `You transcribe one scanned document page into plain text.
+Rules:
+- Output only the text that appears on the page, in natural reading order (right-to-left for Arabic, top to bottom).
+- Keep the original language and spelling exactly. Do not translate, summarise, correct or explain.
+- Keep numbers, dates, names and amounts exactly as printed.
+- Put each line or paragraph on its own line. Render tables as rows with cells separated by " | ".
+- If a word is unreadable, write [illegible]. If the page has no text, output nothing.`;
+
+/** Reads the text of one scanned page image with Claude's vision. */
+export async function transcribePage(jpegBase64: string): Promise<AiResult<string>> {
+  const started = Date.now();
+  if (mockEnabled()) {
+    const text = "[Demo OCR] Scanned page text. The committee approved the budget of 2.4 million dirhams on 12 March 2027. The vendor must deliver the final report before 30 April 2027. This placeholder stands in for the real transcription when the AI provider runs in demo mode.";
+    return { data: text, usage: { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0 }, costMicros: 0, model: "mock", latencyMs: Date.now() - started };
+  }
+  await assertBudget();
+  const m = ocrModel();
+  const res = await anthropic().messages.create({
+    model: m,
+    max_tokens: 8000,
+    system: OCR_SYSTEM,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpegBase64 } },
+          { type: "text", text: "Transcribe this page." },
+        ],
+      },
+    ],
+  });
+  if (res.stop_reason === "refusal") throw new ApiError(422, "ai_refused", "The AI declined to process this page");
+  const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+  const usage: Usage = {
+    inputTokens: res.usage.input_tokens ?? 0,
+    outputTokens: res.usage.output_tokens ?? 0,
+    cacheRead: res.usage.cache_read_input_tokens ?? 0,
+    cacheWrite: res.usage.cache_creation_input_tokens ?? 0,
+  };
+  const cost = costMicros(m, usage);
+  await recordSpend(cost);
+  return { data: text, usage, costMicros: cost, model: m, latencyMs: Date.now() - started };
 }

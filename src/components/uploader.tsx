@@ -4,15 +4,15 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { Dict, Locale } from "@/lib/i18n/dict";
 import { fmt } from "@/lib/i18n/dict";
-import { extractPdf, PdfError } from "@/lib/pdf-client";
+import { extractPdf, PdfError, renderPagesToJpeg, SCANNED_PAGE_CHARS } from "@/lib/pdf-client";
 
-type Props = { t: Dict["app"]; locale: Locale; maxPages: number; canUpload: boolean };
+type Props = { t: Dict["app"]; locale: Locale; maxPages: number; maxOcrPages: number; canUpload: boolean };
 
-export function Uploader({ t, locale, maxPages, canUpload }: Props) {
+export function Uploader({ t, locale, maxPages, maxOcrPages, canUpload }: Props) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [lang, setLang] = useState<Locale>(locale);
-  const [phase, setPhase] = useState<"idle" | "reading" | "uploading">("idle");
+  const [phase, setPhase] = useState<"idle" | "reading" | "ocr" | "uploading">("idle");
   const [progress, setProgress] = useState<[number, number]>([0, 0]);
   const [error, setError] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
@@ -28,7 +28,29 @@ export function Uploader({ t, locale, maxPages, canUpload }: Props) {
       setPhase("reading");
       const { pages, byteSize } = await extractPdf(file, (d, n) => setProgress([d, n]));
       if (pages.length > maxPages) throw Object.assign(new Error(), { api: "too_many_pages" });
-      const chars = pages.reduce((a, p) => a + p.length, 0);
+      const textChars = pages.reduce((a, p) => a + p.trim().length, 0);
+      const scanned = pages.flatMap((p, i) => (p.trim().length < SCANNED_PAGE_CHARS ? [i + 1] : []));
+      if (scanned.length > 0) {
+        // Read scanned pages with AI vision. If there are more than the plan allows,
+        // the document must still have enough real text to stand on its own.
+        if (scanned.length > maxOcrPages && textChars < 200) throw Object.assign(new Error(), { api: "too_many_scanned" });
+        const toRead = scanned.slice(0, maxOcrPages);
+        setPhase("ocr");
+        setProgress([0, toRead.length]);
+        let done = 0;
+        await renderPagesToJpeg(file, toRead, async (n, image) => {
+          const r = await fetch("/api/ocr", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ page: n, image }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw Object.assign(new Error(), { api: j.error ?? "ocr_failed" });
+          pages[n - 1] = j.text ?? "";
+          setProgress([++done, toRead.length]);
+        });
+      }
+      const chars = pages.reduce((a, p) => a + p.trim().length, 0);
       if (chars < 200) throw Object.assign(new Error(), { api: "no_text" });
       setPhase("uploading");
       const res = await fetch("/api/documents", {
@@ -84,8 +106,8 @@ export function Uploader({ t, locale, maxPages, canUpload }: Props) {
         </svg>
         {busy ? (
           <div className="mt-4" aria-live="polite">
-            <p className="font-semibold">{phase === "reading" ? t.reading : t.uploading}</p>
-            {phase === "reading" && progress[1] > 0 && (
+            <p className="font-semibold">{phase === "reading" ? t.reading : phase === "ocr" ? t.ocr : t.uploading}</p>
+            {(phase === "reading" || phase === "ocr") && progress[1] > 0 && (
               <p className="text-sm text-muted mt-1 tabular-nums">{progress[0]} / {progress[1]}</p>
             )}
           </div>

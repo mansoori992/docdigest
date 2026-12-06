@@ -27,7 +27,7 @@ await page.waitForURL(`${BASE}/app`);
 step("signup ok " + email);
 
 // bad files
-for (const [file, expect] of [["not-a-pdf.pdf", "isn't a PDF"], ["scanned.pdf", "scanned"], ["encrypted.pdf", "password"]]) {
+for (const [file, expect] of [["not-a-pdf.pdf", "isn't a PDF"], ["encrypted.pdf", "password"]]) {
   await page.setInputFiles('input[type="file"]', `tests/fixtures/${file}`);
   await page.waitForFunction((e) => document.querySelector('p[role="alert"]')?.textContent?.includes(e), expect, { timeout: 20000 }).catch(() => {});
   const msg = (await page.textContent('p[role="alert"]')) ?? "";
@@ -61,6 +61,16 @@ step("export downloaded: " + dl.suggestedFilename());
 
 await page.goto(`${BASE}/app`);
 await page.screenshot({ path: `${OUT}/05-dashboard.png`, fullPage: true });
+
+// Scanned PDF: pages are rendered in the browser and read by the OCR endpoint.
+const ocrCalls = [];
+page.on("request", (r) => r.url().endsWith("/api/ocr") && ocrCalls.push(r.postDataJSON()?.page));
+await page.setInputFiles('input[type="file"]', "tests/fixtures/scanned.pdf");
+await page.waitForURL(/\/app\/d\//, { timeout: 60000 });
+await page.waitForSelector("article h1", { timeout: 120000 });
+assert(ocrCalls.length > 0, "scanned pages were sent for OCR");
+step(`scanned pdf read via OCR (${ocrCalls.length} page(s)) and summarized`);
+await page.goto(`${BASE}/app`);
 
 // Arabic UI + Arabic doc
 await page.click('button[aria-label="Switch language"]');
