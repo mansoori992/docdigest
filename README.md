@@ -1,4 +1,4 @@
-# DocDigest
+# Zubdify
 
 Upload a PDF, get a faithful brief (overview, key takeaways, decisions, actions, deadlines, key figures), a plain-language version, and answers to questions, every claim linked to the page and quote it came from. English and Arabic.
 

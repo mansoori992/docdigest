@@ -36,7 +36,7 @@ describe("markdown export", () => {
         deadlines: [], keyFigures: [], limitations: [], suggestedQuestions: [],
         coverage: { pagesProcessed: 5, totalPages: 5, pagesWithText: 5 },
       },
-      { filename: "rfp.pdf", language: "en", brand: "DocDigest" },
+      { filename: "rfp.pdf", language: "en", brand: "Zubdify" },
     );
     expect(md).toContain("- Due 5 Feb _(p. 2)_");
     expect(md).toContain("Owner: not specified; Due: 15 January 2027 _(p. 2)_ ⚠︎ unverified");

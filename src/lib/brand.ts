@@ -1,8 +1,8 @@
 // Single place to rename the product.
 export const BRAND = {
-  name: "DocDigest",
-  nameAr: "دوك دايجست",
+  name: "Zubdify",
+  nameAr: "زبديفاي",
   tagline: "Read less. Understand more. Act faster.",
   taglineAr: "اقرأ أقل. افهم أكثر. تصرّف أسرع.",
-  supportEmail: "support@docdigest.app",
+  supportEmail: "support@zubdify.com",
 };
