@@ -1,4 +1,4 @@
-# Deploying DocDigest
+# Deploying Zubdify
 
 Production = Vercel (app) + Neon (Postgres) + Anthropic (AI) + Stripe (payments).
 
