@@ -42,6 +42,9 @@ export function AuthForm({ mode, t, action, next }: Props) {
         />
         {mode === "signup" && <span className="text-xs text-muted">{t.pwHint}</span>}
       </label>
+      {mode === "login" && (
+        <p className="text-sm -mt-2"><Link className="underline text-ink-2" href="/forgot">{t.forgot}</Link></p>
+      )}
       {err && <p role="alert" className="text-sm text-red">{err}</p>}
       <button className="btn btn-ink w-full" disabled={pending}>{pending ? "…" : mode === "login" ? t.login : t.signup}</button>
       {mode === "signup" && (

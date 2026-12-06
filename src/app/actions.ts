@@ -2,15 +2,18 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
-import { clientIp, createSession, destroySession, getUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { clientIp, createSession, destroySession, getUser, hashPassword, sha256, verifyPassword } from "@/lib/auth";
+import { resetEmail, sendEmail } from "@/lib/email";
+import { appUrl } from "@/lib/env";
 import { rateLimit } from "@/lib/ratelimit";
 import { LOCALE_COOKIE } from "@/lib/i18n/server";
 import { stripe } from "@/lib/billing";
 
-export type FormState = { error?: string } | undefined;
+export type FormState = { error?: string; ok?: boolean } | undefined;
 
 const Email = z.string().trim().toLowerCase().email().max(200);
 
@@ -79,4 +82,39 @@ export async function deleteAccountAction(_: FormState, form: FormData): Promise
   await db.delete(schema.users).where(eq(schema.users.id, user.id));
   (await cookies()).delete("dd_session");
   redirect("/?deleted=1");
+}
+
+const RESET_TTL_MS = 60 * 60 * 1000;
+
+/** Always answers the same way whether or not the account exists. */
+export async function requestResetAction(_: FormState, form: FormData): Promise<FormState> {
+  const email = Email.safeParse(form.get("email"));
+  if (!email.success) return { error: "email" };
+  if (!(await rateLimit(`reset:${await clientIp()}`, 5, 3600)) || !(await rateLimit(`reset:${email.data}`, 3, 3600))) return { error: "rate" };
+  const [u] = await db.select().from(schema.users).where(eq(schema.users.email, email.data)).limit(1);
+  if (!u) return { ok: true };
+  const token = randomBytes(32).toString("base64url");
+  await db.insert(schema.passwordResets).values({ id: sha256(token), userId: u.id, expiresAt: new Date(Date.now() + RESET_TTL_MS) });
+  const sent = await sendEmail({ to: u.email, ...resetEmail(`${appUrl()}/reset?token=${token}`, u.locale === "ar" ? "ar" : "en") });
+  return sent ? { ok: true } : { error: "mail" };
+}
+
+export async function resetPasswordAction(_: FormState, form: FormData): Promise<FormState> {
+  const token = String(form.get("token") ?? "");
+  const password = String(form.get("password") ?? "");
+  if (password.length < 8 || password.length > 200) return { error: "weak" };
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return { error: "token" };
+  if (!(await rateLimit(`resetuse:${await clientIp()}`, 10, 3600))) return { error: "rate" };
+  // Claim the token atomically so it can be used only once.
+  const [claimed] = await db
+    .update(schema.passwordResets)
+    .set({ usedAt: new Date() })
+    .where(and(eq(schema.passwordResets.id, sha256(token)), isNull(schema.passwordResets.usedAt), gt(schema.passwordResets.expiresAt, new Date())))
+    .returning({ userId: schema.passwordResets.userId });
+  if (!claimed) return { error: "token" };
+  await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.id, claimed.userId));
+  // Log out everywhere else, then start a fresh session here.
+  await db.delete(schema.sessions).where(eq(schema.sessions.userId, claimed.userId));
+  await createSession(claimed.userId);
+  redirect("/app");
 }
