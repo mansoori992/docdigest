@@ -24,7 +24,7 @@ export function authed<C = Record<string, string>>(handler: Handler<C>) {
   };
 }
 
-export function errorResponse(err: unknown, requestId: string = randomUUID()) {
+export async function errorResponse(err: unknown, requestId: string = randomUUID()) {
   if (err instanceof ApiError) {
     return NextResponse.json({ error: err.code, message: err.message, requestId }, { status: err.status });
   }
@@ -32,5 +32,13 @@ export function errorResponse(err: unknown, requestId: string = randomUUID()) {
     return NextResponse.json({ error: "invalid_request", issues: err.issues.slice(0, 5), requestId }, { status: 400 });
   }
   console.error(JSON.stringify({ level: "error", requestId, msg: err instanceof Error ? err.message : String(err) }));
+  // Handled here, so Next never sees it: report it ourselves.
+  const { recordError } = await import("@/lib/errors");
+  await recordError({
+    source: "server",
+    message: err instanceof Error ? err.message : String(err),
+    path: "api",
+    detail: [`request ${requestId}`, err instanceof Error ? err.stack?.split("\n").slice(0, 8).join("\n") : ""].join("\n"),
+  });
   return NextResponse.json({ error: "internal_error", requestId }, { status: 500 });
 }

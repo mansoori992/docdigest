@@ -24,14 +24,14 @@ export function PricingTable({ t, loggedIn, currentPlan, testMode, billingReady 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  async function upgrade() {
+  async function upgrade(plan: "pro" | "business" = "pro") {
     if (!loggedIn) {
       router.push("/signup?next=/pricing");
       return;
     }
     setBusy(true);
     setErr(null);
-    const r = await fetch("/api/billing/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ interval }) });
+    const r = await fetch("/api/billing/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ interval, plan }) });
     const j = await r.json().catch(() => ({}));
     if (r.ok && j.url) window.location.href = j.url;
     else {
@@ -89,7 +89,7 @@ export function PricingTable({ t, loggedIn, currentPlan, testMode, billingReady 
                 {id === "free" ? (
                   <Link href={loggedIn ? "/app" : "/signup"} className="btn btn-ghost w-full">{copy.cta}</Link>
                 ) : (
-                  <button className="btn btn-ink w-full" onClick={upgrade} disabled={busy || isCurrent || !billingReady}>
+                  <button className="btn btn-ink w-full" onClick={() => upgrade("pro")} disabled={busy || isCurrent || currentPlan === "business" || !billingReady}>
                     {busy ? "…" : copy.cta}
                   </button>
                 )}
@@ -100,13 +100,26 @@ export function PricingTable({ t, loggedIn, currentPlan, testMode, billingReady 
         <div className="card p-6 flex flex-col bg-paper-2/50">
           <h3 className="font-serif text-xl">{t.business.name}</h3>
           <p className="text-sm text-muted mt-1">{t.business.desc}</p>
-          <div className="mt-5 text-2xl font-semibold">{t.business.price}</div>
+          <div className="mt-5 flex items-baseline gap-1">
+            <span className="text-sm text-muted">AED</span>
+            <span className="text-4xl font-semibold tabular-nums">
+              {aed(interval === "year" ? PLANS.business.priceYearlyFils : PLANS.business.priceMonthlyFils)}
+            </span>
+            <span className="text-sm text-muted">{interval === "year" ? t.perYear : t.perMonth}</span>
+          </div>
           <ul className="mt-5 space-y-2 text-sm flex-1">
             {t.bizFeatures.map((f) => (
               <li key={f} className="flex gap-2"><Check /> <span>{f}</span></li>
             ))}
           </ul>
-          <Link href="/business" className="btn btn-ghost w-full mt-6">{t.business.cta}</Link>
+          <button
+            className="btn btn-ink w-full mt-6"
+            onClick={() => upgrade("business")}
+            disabled={busy || currentPlan === "business" || !billingReady}
+          >
+            {currentPlan === "business" ? t.current : busy ? "…" : t.business.cta}
+          </button>
+          <Link href="/business" className="text-xs text-center text-ink-2 underline mt-3">{t.business.talk}</Link>
         </div>
       </div>
       {err && <p className="mt-4 text-center text-sm text-red">{err}</p>}

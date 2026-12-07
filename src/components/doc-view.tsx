@@ -11,7 +11,7 @@ import { BRAND } from "@/lib/brand";
 
 type T = Dict["doc"];
 type DocData = {
-  document: { id: string; title: string; filename: string; status: string; errorCode: string | null; pageCount: number; pagesWithText: number; outputLanguage: string };
+  document: { id: string; title: string; filename: string; status: string; errorCode: string | null; pageCount: number; pagesWithText: number; outputLanguage: string; canManage?: boolean };
   summary: { language: string; result: StoredSummary; model: string } | null;
   languages: string[];
   questions: { id: string; question: string; answer: StoredAnswer | null }[];
@@ -159,7 +159,7 @@ export function DocView({ id, t, locale }: { id: string; t: T; locale: Locale })
             <button onClick={copy} className="btn btn-sm btn-ghost">{copied ? t.copied : t.copy}</button>
             <a href={`/api/documents/${id}/export?lang=${sLang}`} className="btn btn-sm btn-ghost">{t.download}</a>
             <button onClick={() => window.print()} className="btn btn-sm btn-ghost">{t.print}</button>
-            <button onClick={del} className="btn btn-sm btn-ghost text-red">{t.delete}</button>
+            {doc.canManage !== false && <button onClick={del} className="btn btn-sm btn-ghost text-red">{t.delete}</button>}
           </div>
         )}
       </div>

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, schema, sql } from "@/lib/db";
 import { ApiError, type User } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
-import { PLANS } from "@/lib/plans";
+import { PLANS, TEAM_SEATS } from "@/lib/plans";
 
 let _stripe: Stripe | null = null;
 export function stripe(): Stripe {
@@ -35,8 +35,13 @@ async function ensureCustomer(user: User): Promise<string> {
   return c.id;
 }
 
-export async function createCheckout(user: User, interval: "month" | "year"): Promise<string> {
-  const plan = PLANS.pro;
+export async function createCheckout(user: User, interval: "month" | "year", planId: "pro" | "business" = "pro"): Promise<string> {
+  const plan = PLANS[planId];
+  const name = planId === "business" ? `${BRAND.name} Business` : `${BRAND.name} Pro`;
+  const description =
+    planId === "business"
+      ? `Team of up to ${TEAM_SEATS} people, shared folders, ${plan.documentsPerMonth} documents per person per month`
+      : `${plan.documentsPerMonth} documents and ${plan.questionsPerMonth} questions per month`;
   const customer = await ensureCustomer(user);
   const session = await stripe().checkout.sessions.create({
     mode: "subscription",
@@ -49,12 +54,12 @@ export async function createCheckout(user: User, interval: "month" | "year"): Pr
           currency: "aed",
           unit_amount: interval === "year" ? plan.priceYearlyFils : plan.priceMonthlyFils,
           recurring: { interval },
-          product_data: { name: `${BRAND.name} Pro`, description: `${plan.documentsPerMonth} documents and ${plan.questionsPerMonth} questions per month` },
+          product_data: { name, description },
         },
       },
     ],
-    subscription_data: { metadata: { userId: user.id, plan: "pro" } },
-    metadata: { userId: user.id, plan: "pro" },
+    subscription_data: { metadata: { userId: user.id, plan: planId } },
+    metadata: { userId: user.id, plan: planId },
     allow_promotion_codes: true,
     billing_address_collection: "auto",
     success_url: `${appUrl()}/app/settings?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
@@ -85,6 +90,24 @@ export async function syncSubscription(sub: Stripe.Subscription) {
   const status = sub.status;
   const active = status === "active" || status === "trialing";
   const pastDue = status === "past_due" || status === "unpaid";
+  const [current] = await db
+    .select({ id: schema.users.id, subId: schema.users.stripeSubscriptionId })
+    .from(schema.users)
+    .where(target)
+    .limit(1);
+  if (!current) return;
+  if (current.subId && current.subId !== sub.id) {
+    // Another subscription than the one on record. An ending one is stale (e.g. Pro
+    // replaced by Business) and must not downgrade the user.
+    if (!active && !pastDue) return;
+    // A new active one replaces the old: stop the old one so nobody pays twice.
+    try {
+      const old = await stripe().subscriptions.retrieve(current.subId);
+      if (old.status !== "canceled") await stripe().subscriptions.cancel(current.subId, { prorate: true });
+    } catch (e) {
+      console.error(JSON.stringify({ level: "error", event: "cancel_old_subscription_failed", msg: e instanceof Error ? e.message : String(e) }));
+    }
+  }
   await db
     .update(schema.users)
     .set({
@@ -96,7 +119,7 @@ export async function syncSubscription(sub: Stripe.Subscription) {
       stripeCustomerId: customerId,
       stripeSubscriptionId: sub.id,
     })
-    .where(target);
+    .where(eq(schema.users.id, current.id));
 }
 
 /**
@@ -151,5 +174,30 @@ export async function handleStripeEvent(event: Stripe.Event) {
     }
     default:
       break;
+  }
+}
+
+export type InvoiceRow = { id: string; number: string | null; date: Date; total: number; currency: string; status: string | null; url: string | null; pdf: string | null };
+
+/** The user's recent Stripe invoices, newest first. Empty when billing isn't set up. */
+export async function listInvoices(user: User): Promise<InvoiceRow[]> {
+  if (!billingConfigured() || !user.stripeCustomerId) return [];
+  try {
+    const res = await stripe().invoices.list({ customer: user.stripeCustomerId, limit: 24 });
+    return res.data
+      .filter((i) => i.status !== "draft")
+      .map((i) => ({
+        id: i.id ?? "",
+        number: i.number,
+        date: new Date(i.created * 1000),
+        total: i.total,
+        currency: i.currency,
+        status: i.status,
+        url: i.hosted_invoice_url ?? null,
+        pdf: i.invoice_pdf ?? null,
+      }));
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", event: "list_invoices_failed", msg: e instanceof Error ? e.message : String(e) }));
+    return [];
   }
 }

@@ -1,3 +1,4 @@
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   pgTable, uuid, text, timestamp, integer, jsonb, primaryKey, index, boolean, bigint, date,
 } from "drizzle-orm/pg-core";
@@ -15,7 +16,57 @@ export const users = pgTable("users", {
   cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
   stripeCustomerId: text("stripe_customer_id").unique(),
   stripeSubscriptionId: text("stripe_subscription_id"),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
+  teamRole: text("team_role"), // owner | admin | member
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("users_team_idx").on(t.teamId)]);
+
+// A Business workspace. The owner's subscription pays for everyone in it.
+export const teams = pgTable("teams", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  ownerId: uuid("owner_id").notNull().references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const folders = pgTable("folders", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("folders_team_idx").on(t.teamId)]);
+
+export const teamInvites = pgTable("team_invites", {
+  id: text("id").primaryKey(), // sha256 of token
+  teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role").notNull().default("member"),
+  invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("team_invites_team_idx").on(t.teamId)]);
+
+export const emailVerifications = pgTable("email_verifications", {
+  id: text("id").primaryKey(), // sha256 of token
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+// Server and browser errors, grouped by fingerprint, for alerts and the admin page.
+export const appErrors = pgTable("app_errors", {
+  fingerprint: text("fingerprint").primaryKey(),
+  source: text("source").notNull(), // server | client
+  message: text("message").notNull(),
+  path: text("path"),
+  detail: text("detail"),
+  count: integer("count").notNull().default(1),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+  lastAlertAt: timestamp("last_alert_at", { withTimezone: true }),
 });
 
 export const sessions = pgTable("sessions", {
@@ -46,11 +97,15 @@ export const documents = pgTable("documents", {
   outputLanguage: text("output_language").notNull().default("en"),
   detectedLanguage: text("detected_language"),
   idempotencyKey: text("idempotency_key"),
+  sourceType: text("source_type").notNull().default("pdf"), // pdf | docx | image
+  teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+  folderId: uuid("folder_id").references(() => folders.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("documents_user_created_idx").on(t.userId, t.createdAt),
   index("documents_user_idem_idx").on(t.userId, t.idempotencyKey),
+  index("documents_folder_idx").on(t.folderId, t.createdAt),
 ]);
 
 export const documentPages = pgTable("document_pages", {

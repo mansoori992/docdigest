@@ -10,6 +10,7 @@ import { clientIp, createSession, destroySession, getUser, hashPassword, sha256,
 import { resetEmail, sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/env";
 import { rateLimit } from "@/lib/ratelimit";
+import { sendVerification } from "@/lib/verify";
 import { LOCALE_COOKIE } from "@/lib/i18n/server";
 import { stripe } from "@/lib/billing";
 
@@ -38,6 +39,8 @@ export async function signupAction(_: FormState, form: FormData): Promise<FormSt
     .values({ email: email.data, name, passwordHash: await hashPassword(password), locale })
     .returning({ id: schema.users.id });
   await createSession(u.id);
+  // Best effort: the dashboard offers to resend if this fails.
+  await sendVerification({ id: u.id, email: email.data, locale }).catch(() => false);
   redirect(safeNext(form.get("next")));
 }
 
@@ -112,9 +115,22 @@ export async function resetPasswordAction(_: FormState, form: FormData): Promise
     .where(and(eq(schema.passwordResets.id, sha256(token)), isNull(schema.passwordResets.usedAt), gt(schema.passwordResets.expiresAt, new Date())))
     .returning({ userId: schema.passwordResets.userId });
   if (!claimed) return { error: "token" };
-  await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.id, claimed.userId));
+  // Opening the emailed link also proves the address is theirs.
+  const [u] = await db.select({ v: schema.users.emailVerifiedAt }).from(schema.users).where(eq(schema.users.id, claimed.userId));
+  await db
+    .update(schema.users)
+    .set({ passwordHash: await hashPassword(password), emailVerifiedAt: u?.v ?? new Date() })
+    .where(eq(schema.users.id, claimed.userId));
   // Log out everywhere else, then start a fresh session here.
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, claimed.userId));
   await createSession(claimed.userId);
   redirect("/app");
+}
+
+export async function resendVerificationAction(): Promise<FormState> {
+  const user = await getUser();
+  if (!user) redirect("/login");
+  if (user.emailVerifiedAt) return { ok: true };
+  if (!(await rateLimit(`verify:${user.id}`, 3, 3600))) return { error: "rate" };
+  return (await sendVerification(user)) ? { ok: true } : { error: "mail" };
 }

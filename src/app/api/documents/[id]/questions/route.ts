@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { asc, eq } from "drizzle-orm";
 import { authed } from "@/lib/api";
+import { assertVerified } from "@/lib/verify";
 import { ApiError } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { effectivePlan, LIMITS } from "@/lib/plans";
 import { release, reserve } from "@/lib/usage";
 import { rateLimit } from "@/lib/ratelimit";
-import { getOwnedDocument, getPages } from "@/lib/documents";
+import { getPages } from "@/lib/documents";
+import { getAccessibleDocument } from "@/lib/teams";
 import { answer } from "@/lib/ai/provider";
 import { selectPagesForQuestion } from "@/lib/ai/retrieval";
 import { buildPageIndex, verifyEvidence } from "@/lib/ai/verify";
@@ -17,8 +19,9 @@ export const maxDuration = 120;
 const Body = z.object({ question: z.string().trim().min(2).max(LIMITS.maxQuestionChars), language: z.enum(["en", "ar"]) });
 
 export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
+  assertVerified(user);
   const { question, language } = Body.parse(await req.json());
-  const doc = await getOwnedDocument(user.id, params.id);
+  const doc = await getAccessibleDocument(user, params.id);
   if (doc.status !== "ready") throw new ApiError(409, "not_ready", "The document is still processing");
   if (!(await rateLimit(`qa:${user.id}`, 20, 60))) throw new ApiError(429, "rate_limited", "Slow down a little and try again");
   if (!(await reserve(user.id, "questions", effectivePlan(user).questionsPerMonth)))

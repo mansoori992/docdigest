@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { getDict } from "@/lib/i18n/server";
@@ -8,6 +8,10 @@ import { fmt } from "@/lib/i18n/dict";
 import { effectivePlan, nextResetDate } from "@/lib/plans";
 import { getUsage } from "@/lib/usage";
 import { Uploader } from "@/components/uploader";
+import { ConfirmButton, NewFolderForm, VerifyBanner } from "@/components/team-client";
+import { isTeamAdmin, listFolders, teamActive } from "@/lib/teams";
+import { needsVerification } from "@/lib/verify";
+import { deleteFolderAction } from "@/app/team-actions";
 
 export const metadata: Metadata = { title: "My documents" };
 
@@ -20,28 +24,81 @@ function Meter({ used, limit }: { used: number; limit: number }) {
   );
 }
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: PageProps<"/app">) {
   const user = await requireUser();
   const { t, locale } = await getDict();
+  const sp = await searchParams;
   const plan = effectivePlan(user);
+  const folders = user.teamId ? await listFolders(user.teamId) : [];
+  const folder = folders.find((f) => f.id === sp.folder) ?? null;
+  const cols = {
+    id: schema.documents.id,
+    title: schema.documents.title,
+    status: schema.documents.status,
+    pageCount: schema.documents.pageCount,
+    createdAt: schema.documents.createdAt,
+    folderId: schema.documents.folderId,
+    by: schema.users.name,
+    byEmail: schema.users.email,
+  };
   const [usage, docs] = await Promise.all([
     getUsage(user.id),
     db
-      .select({ id: schema.documents.id, title: schema.documents.title, status: schema.documents.status, pageCount: schema.documents.pageCount, createdAt: schema.documents.createdAt })
+      .select(cols)
       .from(schema.documents)
-      .where(eq(schema.documents.userId, user.id))
+      .innerJoin(schema.users, eq(schema.documents.userId, schema.users.id))
+      .where(
+        folder
+          ? and(eq(schema.documents.folderId, folder.id), eq(schema.documents.teamId, user.teamId!))
+          : eq(schema.documents.userId, user.id),
+      )
       .orderBy(desc(schema.documents.createdAt))
       .limit(50),
   ]);
-  const canUpload = usage.documents < plan.documentsPerMonth;
+  const unverified = needsVerification(user);
+  const canUpload = usage.documents < plan.documentsPerMonth && !unverified;
   const dateFmt = new Intl.DateTimeFormat(locale === "ar" ? "ar-AE" : "en-GB", { day: "numeric", month: "short" });
+  const folderName = new Map(folders.map((f) => [f.id, f.name]));
+  const tab = (active: boolean) => `px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${active ? "bg-ink text-paper" : "text-ink-2 hover:bg-paper-2"}`;
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10 grid gap-10 lg:grid-cols-[1fr_300px]">
       <div className="space-y-10 min-w-0">
-        <Uploader t={t.app} locale={locale} maxPages={plan.maxPages} maxOcrPages={plan.ocrPagesPerDocument} canUpload={canUpload} />
+        {unverified && <VerifyBanner t={t.verify} email={user.email} />}
+        {sp.joined === "1" && <p className="card p-4 bg-mark-soft font-semibold">{t.app.joined}</p>}
+        <Uploader
+          t={t.app}
+          locale={locale}
+          maxPages={plan.maxPages}
+          maxOcrPages={plan.ocrPagesPerDocument}
+          canUpload={canUpload}
+          folders={teamActive(user) ? folders : []}
+          defaultFolder={folder?.id ?? ""}
+          key={folder?.id ?? "mine"}
+        />
         <section>
-          <h2 className="font-serif text-2xl mb-4">{t.app.history}</h2>
+          {folders.length > 0 ? (
+            <nav className="flex flex-wrap items-center gap-1 mb-4" aria-label={t.app.teamDocs}>
+              <Link href="/app" className={tab(!folder)}>{t.app.history}</Link>
+              {folders.map((f) => (
+                <Link key={f.id} href={`/app?folder=${f.id}`} className={tab(folder?.id === f.id)}>{f.name}</Link>
+              ))}
+              {teamActive(user) && <NewFolderForm t={t.app} />}
+            </nav>
+          ) : (
+            <h2 className="font-serif text-2xl mb-4">{t.app.history}</h2>
+          )}
+          {folder && (
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-serif text-2xl">{folder.name}</h2>
+              {isTeamAdmin(user) && (
+                <form action={deleteFolderAction}>
+                  <input type="hidden" name="id" value={folder.id} />
+                  <ConfirmButton label={t.app.deleteFolder} confirm={t.app.deleteFolderConfirm} className="text-sm text-muted hover:text-red" />
+                </form>
+              )}
+            </div>
+          )}
           {docs.length === 0 ? (
             <p className="text-ink-2">{t.app.empty}</p>
           ) : (
@@ -53,6 +110,8 @@ export default async function Dashboard() {
                       <span className="block font-semibold truncate">{d.title}</span>
                       <span className="text-xs text-muted">
                         {dateFmt.format(d.createdAt)} · {d.pageCount} {t.app.pages}
+                        {folder && <> · {fmt(t.app.by, { name: d.by || d.byEmail })}</>}
+                        {!folder && d.folderId && folderName.has(d.folderId) && <> · {t.doc.folder}: {folderName.get(d.folderId)}</>}
                       </span>
                     </span>
                     <span

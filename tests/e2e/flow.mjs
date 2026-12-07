@@ -27,7 +27,7 @@ await page.waitForURL(`${BASE}/app`);
 step("signup ok " + email);
 
 // bad files
-for (const [file, expect] of [["not-a-pdf.pdf", "isn't a PDF"], ["encrypted.pdf", "password"]]) {
+for (const [file, expect] of [["not-a-pdf.pdf", "We can read PDF"], ["encrypted.pdf", "password"]]) {
   await page.setInputFiles('input[type="file"]', `tests/fixtures/${file}`);
   await page.waitForFunction((e) => document.querySelector('p[role="alert"]')?.textContent?.includes(e), expect, { timeout: 20000 }).catch(() => {});
   const msg = (await page.textContent('p[role="alert"]')) ?? "";

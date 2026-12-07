@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { sql } from "@/lib/db";
 import { getUser, isAdmin } from "@/lib/auth";
 import { SiteHeader } from "@/components/site";
+import { recentErrors } from "@/lib/errors";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -27,7 +28,10 @@ export default async function Admin() {
           count(*) filter (where created_at > now() - interval '7 days')::int week,
           count(*) filter (where plan <> 'free' and plan_status in ('active','past_due'))::int paying,
           count(*) filter (where plan = 'pro' and plan_status = 'active' and plan_interval = 'month')::int pro_m,
-          count(*) filter (where plan = 'pro' and plan_status = 'active' and plan_interval = 'year')::int pro_y
+          count(*) filter (where plan = 'pro' and plan_status = 'active' and plan_interval = 'year')::int pro_y,
+          count(*) filter (where plan = 'business' and plan_status = 'active' and plan_interval = 'month')::int biz_m,
+          count(*) filter (where plan = 'business' and plan_status = 'active' and plan_interval = 'year')::int biz_y,
+          (select count(*) from teams)::int teams
         from users`,
     sql`select count(*)::int total,
           count(*) filter (where created_at > now() - interval '30 days')::int month,
@@ -43,7 +47,8 @@ export default async function Admin() {
     sql`select count(*) filter (where rating = 1)::int up, count(*) filter (where rating = -1)::int down from feedback`,
     sql`select name, email, company, team_size, created_at from leads order by created_at desc limit 20`,
   ]);
-  const mrr = u.pro_m * 59 + Math.round((u.pro_y * 590) / 12);
+  const errors = await recentErrors();
+  const mrr = u.pro_m * 59 + Math.round((u.pro_y * 590) / 12) + u.biz_m * 999 + Math.round((u.biz_y * 9990) / 12);
   return (
     <>
       <SiteHeader />
@@ -51,7 +56,7 @@ export default async function Admin() {
         <h1 className="font-serif text-4xl">Admin</h1>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Users" value={u.total} sub={`+${u.week} in 7 days`} />
-          <Stat label="Paying" value={u.paying} sub={`${u.pro_m} monthly · ${u.pro_y} yearly`} />
+          <Stat label="Paying" value={u.paying} sub={`Pro ${u.pro_m + u.pro_y} · Business ${u.biz_m + u.biz_y} · ${u.teams} teams`} />
           <Stat label="MRR (est.)" value={`AED ${mrr.toLocaleString()}`} />
           <Stat label="Feedback" value={`${fb.up}👍 ${fb.down}👎`} />
           <Stat label="Documents (30d)" value={d.month} sub={`${d.pages} pages · ${d.total} all-time`} />
@@ -59,6 +64,24 @@ export default async function Admin() {
           <Stat label="Time to brief" value={`${(s.p50 / 1000).toFixed(1)}s`} sub={`median · avg ${(s.latency / 1000).toFixed(1)}s`} />
           <Stat label="AI cost" value={usd(Number(spend.month))} sub={`today ${usd(Number(spend.today))} · ${usd(Number(s.cost_per_doc))}/doc`} />
         </div>
+        <section id="errors">
+          <h2 className="font-serif text-2xl mb-3">Errors</h2>
+          <div className="card divide-y divide-line text-sm">
+            {errors.length === 0 && <p className="p-4 text-muted">No errors recorded.</p>}
+            {errors.map((e) => (
+              <details key={e.fingerprint} className="p-4">
+                <summary className="cursor-pointer flex flex-wrap gap-x-4 gap-y-1">
+                  <span className="text-xs rounded bg-paper-2 px-1.5">{e.source}</span>
+                  <b className="flex-1 min-w-0 truncate">{e.message}</b>
+                  <span className="text-muted">{e.path}</span>
+                  <span className="tabular-nums">×{e.count}</span>
+                  <span className="text-muted">{new Date(e.last_seen).toISOString().slice(0, 16).replace("T", " ")}</span>
+                </summary>
+                {e.detail && <pre className="mt-2 text-xs whitespace-pre-wrap text-ink-2" dir="ltr">{e.detail}</pre>}
+              </details>
+            ))}
+          </div>
+        </section>
         <section>
           <h2 className="font-serif text-2xl mb-3">Business leads</h2>
           <div className="card divide-y divide-line text-sm">

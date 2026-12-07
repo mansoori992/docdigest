@@ -20,7 +20,12 @@ Production = Vercel (app) + Neon (Postgres) + Anthropic (AI) + Stripe (payments)
 | `AI_DAILY_BUDGET_USD` | e.g. `25`; processing pauses for the day when reached |
 | `STRIPE_SECRET_KEY` | `sk_test_...` until launch, then `sk_live_...` |
 | `STRIPE_WEBHOOK_SECRET` | from step 3 |
-| `ADMIN_EMAILS` | your email, for `/admin` |
+| `ADMIN_EMAILS` | your email, for `/admin` and error alerts |
+| `ALERT_EMAILS` | optional; who gets error alerts if not the admins |
+| `RESEND_API_KEY` | from resend.com; turns on password reset, email confirmation, team invites and error alerts |
+| `EMAIL_FROM` | e.g. `Zubdify <hello@zubdify.com>` (domain verified in Resend) |
+
+Email confirmation is only enforced once `RESEND_API_KEY` is set, so the app stays usable without email. Accounts created before then are asked to confirm on their next visit; accounts created before this feature shipped count as confirmed.
 
 Never set `AI_PROVIDER` in production.
 

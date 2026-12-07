@@ -2,13 +2,14 @@ import { asc, eq } from "drizzle-orm";
 import { authed } from "@/lib/api";
 import { ApiError } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
-import { getOwnedDocument, latestSummary } from "@/lib/documents";
+import { latestSummary } from "@/lib/documents";
+import { getAccessibleDocument } from "@/lib/teams";
 import { summaryToMarkdown } from "@/lib/export";
 import { BRAND } from "@/lib/brand";
 import type { StoredAnswer, StoredSummary } from "@/lib/ai/schemas";
 
 export const GET = authed<{ id: string }>(async ({ req, user, params }) => {
-  const doc = await getOwnedDocument(user.id, params.id);
+  const doc = await getAccessibleDocument(user, params.id);
   const url = new URL(req.url);
   const lang = url.searchParams.get("lang") ?? doc.outputLanguage;
   const summary = (await latestSummary(doc.id, lang)) ?? (await latestSummary(doc.id));

@@ -27,7 +27,18 @@ export const LIMITS = {
   maxOcrImageBytes: 3 * 1024 * 1024, // one rendered page, as JPEG
 };
 
-export function effectivePlan(user: { plan: string; planStatus: string; currentPeriodEnd: Date | null }): Plan {
+const RANK: Record<PlanId, number> = { free: 0, pro: 1, business: 2 };
+
+/** Members of a team get the team's plan when it is better than their own. */
+export function effectivePlan(user: { plan: string; planStatus: string; currentPeriodEnd: Date | null; teamPlan?: PlanId }): Plan {
+  const own = ownPlan(user);
+  return user.teamPlan && RANK[user.teamPlan] > RANK[own.id] ? PLANS[user.teamPlan] : own;
+}
+
+/** Team size included in Business, owner included. */
+export const TEAM_SEATS = 10;
+
+function ownPlan(user: { plan: string; planStatus: string; currentPeriodEnd: Date | null }): Plan {
   const id = (user.plan in PLANS ? user.plan : "free") as PlanId;
   if (id === "free") return PLANS.free;
   // Paid plans stay active while status is active/past_due (grace) and the period hasn't lapsed long ago.

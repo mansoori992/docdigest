@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { authed } from "@/lib/api";
+import { assertVerified } from "@/lib/verify";
 import { ApiError } from "@/lib/auth";
 import { effectivePlan, LIMITS } from "@/lib/plans";
 import { getUsage } from "@/lib/usage";
@@ -16,6 +17,7 @@ const Body = z.object({
 
 export const POST = authed(async ({ req, user }) => {
   const body = Body.parse(await req.json());
+  assertVerified(user);
   if (!body.image.startsWith("/9j/")) throw new ApiError(415, "unsupported_type", "Expected a JPEG page image");
   const plan = effectivePlan(user);
 

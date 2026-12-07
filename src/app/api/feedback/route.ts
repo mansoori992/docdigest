@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authed } from "@/lib/api";
 import { db, schema } from "@/lib/db";
-import { getOwnedDocument } from "@/lib/documents";
+import { getAccessibleDocument } from "@/lib/teams";
 
 const Body = z.object({
   documentId: z.string().uuid(),
@@ -11,7 +11,7 @@ const Body = z.object({
 
 export const POST = authed(async ({ req, user }) => {
   const body = Body.parse(await req.json());
-  await getOwnedDocument(user.id, body.documentId);
+  await getAccessibleDocument(user, body.documentId);
   await db.insert(schema.feedback).values({ userId: user.id, documentId: body.documentId, rating: body.rating, comment: body.comment });
   return { ok: true };
 });

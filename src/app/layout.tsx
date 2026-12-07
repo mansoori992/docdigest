@@ -5,6 +5,7 @@ import { getDict } from "@/lib/i18n/server";
 import { BRAND } from "@/lib/brand";
 import { appUrl } from "@/lib/env";
 import { SiteAnalytics } from "@/components/analytics";
+import { ErrorReporter } from "@/components/error-reporter";
 
 const display = Fraunces({ variable: "--font-display", subsets: ["latin"], weight: ["500", "600", "700"] });
 const ui = Instrument_Sans({ variable: "--font-ui", subsets: ["latin"] });
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
   description:
     "Upload a PDF and get a faithful brief, decisions, actions and deadlines, and answers with page references. English and Arabic.",
   openGraph: { title: `${BRAND.name}: ${BRAND.tagline}`, siteName: BRAND.name, type: "website" },
+  appleWebApp: { capable: true, title: BRAND.name, statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = { themeColor: "#f6f3ea" };
@@ -27,6 +29,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         {children}
         <SiteAnalytics />
+        <ErrorReporter />
       </body>
     </html>
   );

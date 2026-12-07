@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { eq, and, gt } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { effectivePlan, type PlanId } from "@/lib/plans";
 
 const SESSION_COOKIE = "dd_session";
 const SESSION_DAYS = 30;
@@ -15,7 +16,8 @@ function scrypt(pw: string, salt: Buffer, keylen: number): Promise<Buffer> {
   );
 }
 
-export type User = typeof schema.users.$inferSelect;
+/** A user row plus the plan they get through a team (the team owner's Business subscription). */
+export type User = typeof schema.users.$inferSelect & { teamPlan?: PlanId };
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -64,7 +66,18 @@ export async function getUser(): Promise<User | null> {
     .innerJoin(schema.users, eq(schema.sessions.userId, schema.users.id))
     .where(and(eq(schema.sessions.id, sha256(token)), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
-  return rows[0]?.user ?? null;
+  const user: User | undefined = rows[0]?.user;
+  if (!user) return null;
+  if (user.teamId) {
+    const [owner] = await db
+      .select({ plan: schema.users.plan, planStatus: schema.users.planStatus, currentPeriodEnd: schema.users.currentPeriodEnd })
+      .from(schema.teams)
+      .innerJoin(schema.users, eq(schema.teams.ownerId, schema.users.id))
+      .where(eq(schema.teams.id, user.teamId))
+      .limit(1);
+    if (owner) user.teamPlan = effectivePlan(owner).id;
+  }
+  return user;
 }
 
 export async function requireUser(): Promise<User> {

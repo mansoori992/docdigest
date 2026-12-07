@@ -8,17 +8,6 @@ import { summarize } from "@/lib/ai/provider";
 import { buildPageIndex, verifyEvidence } from "@/lib/ai/verify";
 import type { StoredSummary, Summary } from "@/lib/ai/schemas";
 
-export async function getOwnedDocument(userId: string, id: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, "not_found");
-  const rows = await db
-    .select()
-    .from(schema.documents)
-    .where(and(eq(schema.documents.id, id), eq(schema.documents.userId, userId)))
-    .limit(1);
-  if (!rows[0]) throw new ApiError(404, "not_found");
-  return rows[0];
-}
-
 export async function getPages(documentId: string) {
   return db
     .select({ pageNumber: schema.documentPages.pageNumber, text: schema.documentPages.text })
@@ -90,6 +79,10 @@ export async function processDocument(documentId: string, opts: { language: stri
     console.log(JSON.stringify({ level: "info", event: "summary_ready", documentId, model: res.model, latencyMs: res.latencyMs, costMicros: res.costMicros, pages: doc.pageCount }));
   } catch (err) {
     const code = err instanceof ApiError ? err.code : "processing_failed";
+    if (!(err instanceof ApiError)) {
+      const { recordError } = await import("@/lib/errors");
+      await recordError({ source: "server", message: err instanceof Error ? err.message : String(err), path: "summarize", detail: `document ${documentId}` });
+    }
     console.error(JSON.stringify({ level: "error", event: "summary_failed", documentId, code, msg: err instanceof Error ? err.message : String(err) }));
     // A re-generation failure keeps the previous summary usable.
     const hasSummary = !opts.isFirst && (await latestSummary(documentId));
